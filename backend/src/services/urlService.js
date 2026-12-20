@@ -30,27 +30,27 @@ export async function createShortUrl(originalUrl) {
 } 
 
 export async function getOriginalUrl(code) {
-  const cached = await redis.get(code);
-  if (cached) {
-    return cached;
-  }
   const db = await connectToDb();
+  let originalUrl = await redis.get(code);
 
-  const doc = await db.collection("urls").findOne(
-    {shortId: code},
-    { projection: { originalUrl: 1 } }
-  );
+  if (!originalUrl) {
+    const doc = await db.collection("urls").findOne(
+      { shortId: code },
+      { projection: { originalUrl: 1 } }
+    );
 
-  if (!doc) return null;
+    if (!doc) return null;
 
-  // cache the result for future requests
-  await redis.set(code, doc.originalUrl);
+    originalUrl = doc.originalUrl;
+    // Cache the result for future lookups, but still count this redirect.
+    await redis.set(code, originalUrl);
+  }
 
-  // update click count
-  db.collection("urls").updateOne(
+  // Count every redirect, including requests served from Redis.
+  await db.collection("urls").updateOne(
     { shortId: code },
     { $inc: { clicks: 1 } }
   );
 
-  return doc.originalUrl;
+  return originalUrl;
 }
